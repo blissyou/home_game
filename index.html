@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>친구의 퇴근길 대작전</title>
+    <style>
+        :root {
+            --primary: #6366f1;
+            --danger: #f43f5e;
+            --bg: #0f172a;
+            --panel: #1e293b;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: var(--bg);
+            color: white;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            border: 4px solid var(--panel);
+            border-radius: 20px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background-color: #0f172a;
+        }
+
+        .ui-layer {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(4px);
+            text-align: center;
+            z-index: 10;
+        }
+
+        .hidden { display: none !important; }
+
+        h1 { margin-bottom: 10px; font-weight: 900; background: linear-gradient(to right, #818cf8, #c084fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        
+        .btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: transform 0.2s, background 0.2s;
+            margin-top: 20px;
+        }
+
+        .btn:hover { transform: scale(1.05); background: #4f46e5; }
+        .btn:active { transform: scale(0.95); }
+
+        .stats {
+            margin-bottom: 15px;
+            display: flex;
+            gap: 20px;
+            font-weight: bold;
+            background: var(--panel);
+            padding: 10px 25px;
+            border-radius: 50px;
+            border: 1px solid #334155;
+        }
+
+        .controls-hint {
+            margin-top: 20px;
+            color: #94a3b8;
+            font-size: 0.9rem;
+            display: flex;
+            gap: 20px;
+        }
+
+        .key {
+            background: #334155;
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: #818cf8;
+            border-bottom: 2px solid #000;
+        }
+
+        .profile-img {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            border: 3px solid var(--primary);
+            margin-bottom: 15px;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>친구의 퇴근길 대작전</h1>
+
+    <div class="stats">
+        <div>LEVEL: <span id="level-display">1</span> / 5</div>
+        <div id="status-msg">장애물을 피하세요!</div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+
+        <!-- Start Screen -->
+        <div id="start-screen" class="ui-layer">
+            <img src="image_457932.png" class="profile-img" alt="친구">
+            <h2>"오늘 안에 집에 가고 싶다..."</h2>
+            <p>빨간 블록을 피해 오른쪽 🏠집으로 가세요.</p>
+            <button class="btn" onclick="startGame()">퇴근 시작</button>
+        </div>
+
+        <!-- GameOver Screen -->
+        <div id="gameover-screen" class="ui-layer hidden">
+            <h2 style="color: var(--danger); font-size: 2.5rem;">야근 확정!</h2>
+            <p>장애물에 부딪혔습니다...</p>
+            <button class="btn" onclick="startGame()">다시 도전</button>
+        </div>
+
+        <!-- Win Screen -->
+        <div id="win-screen" class="ui-layer hidden">
+            <h2 style="color: #10b981; font-size: 2.5rem;">칼퇴 대성공!</h2>
+            <p>무사히 집에 도착했습니다!</p>
+            <button class="btn" onclick="startGame()">처음부터 다시</button>
+        </div>
+    </div>
+
+    <div class="controls-hint">
+        <div>이동: <span class="key">W</span> <span class="key">A</span> <span class="key">S</span> <span class="key">D</span></div>
+        <div>목표: <span style="color: #fbbf24">🏠 집</span>으로 골인</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const levelDisplay = document.getElementById('level-display');
+        
+        const startScreen = document.getElementById('start-screen');
+        const gameoverScreen = document.getElementById('gameover-screen');
+        const winScreen = document.getElementById('win-screen');
+
+        // Game State
+        let level = 1;
+        let isPlaying = false;
+        let animationId;
+        
+        const player = {
+            x: 50,
+            y: 175,
+            size: 50,
+            speed: 5
+        };
+
+        let obstacles = [];
+        const keys = {};
+
+        // Load Friend Image
+        const friendImg = new Image();
+        friendImg.src = 'image_457932.png';
+        let imgReady = false;
+        friendImg.onload = () => { imgReady = true; };
+
+        // Input Listeners
+        window.addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; });
+        window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+        function initLevel(lvl) {
+            player.x = 40;
+            player.y = canvas.height / 2 - player.size / 2;
+            
+            obstacles = [];
+            const count = 3 + lvl;
+            for (let i = 0; i < count; i++) {
+                obstacles.push({
+                    x: 150 + (i * (350 / count)),
+                    y: Math.random() * (canvas.height - 80),
+                    w: 25,
+                    h: 50 + Math.random() * 70,
+                    speedY: (Math.random() > 0.5 ? 1 : -1) * (1.5 + lvl * 0.8)
+                });
+            }
+            levelDisplay.innerText = lvl;
+        }
+
+        function startGame() {
+            level = 1;
+            isPlaying = true;
+            startScreen.classList.add('hidden');
+            gameoverScreen.classList.add('hidden');
+            winScreen.classList.add('hidden');
+            initLevel(level);
+            gameLoop();
+        }
+
+        function update() {
+            if (!isPlaying) return;
+
+            // Movement
+            if (keys['w'] && player.y > 0) player.y -= player.speed;
+            if (keys['s'] && player.y < canvas.height - player.size) player.y += player.speed;
+            if (keys['a'] && player.x > 0) player.x -= player.speed;
+            if (keys['d'] && player.x < canvas.width - player.size) player.x += player.speed;
+
+            // Obstacles
+            obstacles.forEach(obs => {
+                obs.y += obs.speedY;
+                if (obs.y <= 0 || obs.y + obs.h >= canvas.height) {
+                    obs.speedY *= -1;
+                }
+
+                // Collision
+                const p = player;
+                const padding = 10;
+                if (
+                    p.x + padding < obs.x + obs.w &&
+                    p.x + p.size - padding > obs.x &&
+                    p.y + padding < obs.y + obs.h &&
+                    p.y + p.size - padding > obs.y
+                ) {
+                    gameOver();
+                }
+            });
+
+            // Goal
+            if (player.x > canvas.width - 70) {
+                if (level < 5) {
+                    level++;
+                    initLevel(level);
+                } else {
+                    victory();
+                }
+            }
+        }
+
+        function draw() {
+            // Background
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Grid
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1;
+            for(let i=0; i<canvas.width; i+=50) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke(); }
+            for(let i=0; i<canvas.height; i+=50) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(canvas.width, i); ctx.stroke(); }
+
+            // Goal
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.roundRect(canvas.width - 60, canvas.height/2 - 25, 50, 50, 10);
+            ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.font = '30px Arial';
+            ctx.fillText('🏠', canvas.width - 52, canvas.height/2 + 10);
+
+            // Obstacles
+            ctx.fillStyle = '#f43f5e';
+            obstacles.forEach(obs => {
+                ctx.beginPath();
+                ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 5);
+                ctx.fill();
+            });
+
+            // Player (Image or Circle)
+            ctx.save();
+            const px = player.x + player.size/2;
+            const py = player.y + player.size/2;
+            
+            ctx.beginPath();
+            ctx.arc(px, py, player.size/2, 0, Math.PI * 2);
+            ctx.closePath();
+            ctx.clip();
+
+            if (imgReady) {
+                ctx.drawImage(friendImg, player.x, player.y, player.size, player.size);
+            } else {
+                ctx.fillStyle = '#6366f1';
+                ctx.fill();
+                ctx.fillStyle = 'white';
+                ctx.font = '10px Arial';
+                ctx.fillText('Loading...', player.x + 5, player.y + 25);
+            }
+            ctx.restore();
+
+            // Player border
+            ctx.strokeStyle = '#818cf8';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(px, py, player.size/2, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            gameoverScreen.classList.remove('hidden');
+            cancelAnimationFrame(animationId);
+        }
+
+        function victory() {
+            isPlaying = false;
+            winScreen.classList.remove('hidden');
+            cancelAnimationFrame(animationId);
+        }
+
+        function gameLoop() {
+            if (!isPlaying) return;
+            update();
+            draw();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // RoundRect Polyfill for older browsers
+        if (!CanvasRenderingContext2D.prototype.roundRect) {
+            CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+                if (w < 2 * r) r = w / 2;
+                if (h < 2 * r) r = h / 2;
+                this.moveTo(x + r, y);
+                this.arcTo(x + w, y, x + w, y + h, r);
+                this.arcTo(x + w, y + h, x, y + h, r);
+                this.arcTo(x, y + h, x, y, r);
+                this.arcTo(x, y, x + w, y, r);
+                this.closePath();
+                return this;
+            }
+        }
+    </script>
+</body>
+</html>
